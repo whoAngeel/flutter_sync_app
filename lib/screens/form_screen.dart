@@ -1,191 +1,119 @@
-import 'dart:convert';
-
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker_web/image_picker_web.dart';
-import 'package:offline_test/models/form_data_model.dart';
-import 'package:offline_test/screens/pending_form_screen.dart';
-import 'package:offline_test/services/hive_storage_service.dart';
-import 'package:offline_test/services/sync_service.dart';
+import '../providers/form_provider.dart' as form_provider;
+import '../providers/sync_provider.dart';
+import '../providers/storage_provider.dart';
+import 'pending_form_screen.dart';
 
-class FormScreen extends StatefulWidget {
-  final HiveStorageService storage;
-  final SyncService syncService;
-
-  const FormScreen({
-    required this.storage,
-    required this.syncService,
-    super.key,
-  });
+class FormScreenRiverpod extends ConsumerStatefulWidget {
+  const FormScreenRiverpod({super.key});
 
   @override
-  State<FormScreen> createState() => _FormScreenState();
+  ConsumerState<FormScreenRiverpod> createState() => _FormScreenRiverpodState();
 }
 
-class _FormScreenState extends State<FormScreen> {
+class _FormScreenRiverpodState extends ConsumerState<FormScreenRiverpod> {
   final _formKey = GlobalKey<FormState>();
   final _titleController = TextEditingController();
   final _descriptionController = TextEditingController();
 
-  Uint8List? _imageBytes;
-  bool _isSubmitting = false;
-  bool _isOnline = false;
-  int _pendingCount = 0;
-  double? _syncProgress;
-
   @override
   void initState() {
     super.initState();
+    _checkConnectivity();
+    _listenToConnectivity();
   }
 
   Future<void> _checkConnectivity() async {
-    widget.syncService.onConnectivityChanged.listen((isOnline) {
-      setState(() {
-        _isOnline = isOnline;
-      });
+    await ref.read(connectivityStatusProvider.notifier).refresh();
+  }
+
+  void _listenToConnectivity() {
+    final syncService = ref.read(syncProvider);
+
+    syncService.onConnectivityChanged.listen((isOnline) {
+      ref.read(connectivityStatusProvider.notifier).refresh();
+
       if (isOnline) {
-        _showSnackBar('Conexion restaurada', Colors.green);
+        _showSnackBar('🌐 Conexión restaurada', Colors.green);
         _autoSync();
       } else {
-        _showSnackBar('Sin conexion a internet', Colors.red);
+        _showSnackBar('📵 Sin conexión', Colors.orange);
       }
     });
   }
 
-  void _listToStorageChanges() {
-    widget.storage.watchChanges().listen((event) {
-      _updatePendingCount();
-    });
-  }
-
-  Future<void> _updatePendingCount() async {
-    final count = widget.storage.getUnsyncedCount();
-    if (mounted) {
-      setState(() {
-        _pendingCount = count;
-      });
+  Future<void> _autoSync() async {
+    final pendingCount = ref.read(pendingFormsCountProvider);
+    if (pendingCount > 0) {
+      await ref.read(formSynchronizerProvider.notifier).syncNow();
     }
   }
 
   Future<void> _pickImage() async {
     final pickedImage = await ImagePickerWeb.getImageAsBytes();
     if (pickedImage != null) {
-      setState(() {
-        _imageBytes = pickedImage;
-      });
+      ref
+          .read(form_provider.formControllerProvider.notifier)
+          .updateImage(pickedImage);
     }
   }
 
   Future<void> _submitForm() async {
     if (!_formKey.currentState!.validate()) return;
 
-    setState(() {
-      _isSubmitting = true;
-    });
+    // Actualizar el estado del formulario con los valores de los controllers
+    ref
+        .read(form_provider.formControllerProvider.notifier)
+        .updateTitle(_titleController.text);
+    ref
+        .read(form_provider.formControllerProvider.notifier)
+        .updateDescription(_descriptionController.text);
 
-    try {
-      final form = FormDataModel(
-        id: DateTime.now().millisecondsSinceEpoch.toString(),
-        title: _titleController.text.trim(),
-        description: _descriptionController.text.trim(),
-        imageBase64: _imageBytes != null ? base64Encode(_imageBytes!) : null,
-        createdAt: DateTime.now(),
-        synced: false,
-      );
+    final result = await ref
+        .read(form_provider.formControllerProvider.notifier)
+        .submitForm();
 
-      // intentar envair directamente si hay conexion
-      if (_isOnline) {
-        final success = await widget.syncService.trySendImmediately(form);
-        if (success) {
-          _showSnackBar('Formulario enviado con exito', Colors.green);
-          _clearForm();
-        } else {
-          // fallo, guardar localmente
-          await widget.storage.savePendingForm(form);
-          _showSnackBar('Formulario para sincronizar despues', Colors.orange);
-          _clearForm();
-        }
-      } else {
-        // sin conexion guardar localmente
-        await widget.storage.savePendingForm(form);
-        _showSnackBar(
-          'Sin conexion: Formulario guardado localmente',
-          Colors.blue,
-        );
-        _clearForm();
-      }
-    } catch (e) {
-      _showSnackBar('Error al enviar el formulario', Colors.red);
-    } finally {
-      setState(() {
-        _isSubmitting = false;
-      });
-      await _updatePendingCount();
-    }
-  }
-
-  Future<void> _autoSync() async {
-    if (_pendingCount == 0) return;
-    setState(() {
-      _syncProgress = 0;
-    });
-
-    final result = await widget.syncService.syncPendingForms(
-      onProgress: (current, total) {
-        setState(() {
-          _syncProgress = current / total;
-        });
-      },
+    _showSnackBar(
+      result.message,
+      result.success
+          ? (result.isWarning ? Colors.orange : Colors.green)
+          : Colors.red,
     );
 
-    setState(() {
-      _syncProgress = null;
-    });
-
-    if (result.synced > 0) {
-      _showSnackBar(result.message, Colors.green);
-    } else if (result.failed > 0) {
-      _showSnackBar(result.message, Colors.orange);
+    if (result.success) {
+      _titleController.clear();
+      _descriptionController.clear();
     }
-
-    await _updatePendingCount();
   }
 
   Future<void> _manualSync() async {
-    if (_pendingCount == 0) {
+    final pendingCount = ref.read(pendingFormsCountProvider);
+
+    if (pendingCount == 0) {
       _showSnackBar('No hay formularios pendientes', Colors.blue);
       return;
     }
 
-    setState(() {
-      _syncProgress = 0;
-    });
+    await ref.read(formSynchronizerProvider.notifier).syncNow();
 
-    final result = await widget.syncService.syncPendingForms(
-      onProgress: (current, total) {
-        setState(() {
-          _syncProgress = current / total;
-        });
+    final syncState = ref.read(formSynchronizerProvider);
+
+    syncState.when(
+      data: (result) {
+        if (result != null) {
+          _showSnackBar(
+            result.message,
+            result.success ? Colors.green : Colors.orange,
+          );
+        }
+      },
+      loading: () {},
+      error: (error, stack) {
+        _showSnackBar('Error: $error', Colors.red);
       },
     );
-
-    setState(() {
-      _syncProgress = null;
-    });
-
-    _showSnackBar(
-      result.message,
-      result.success ? Colors.green : Colors.orange,
-    );
-    await _updatePendingCount();
-  }
-
-  void _clearForm() {
-    _titleController.clear();
-    _descriptionController.clear();
-    setState(() {
-      _imageBytes = null;
-    });
   }
 
   void _showSnackBar(String message, Color color) {
@@ -194,7 +122,7 @@ class _FormScreenState extends State<FormScreen> {
       SnackBar(
         content: Text(message),
         backgroundColor: color,
-        duration: const Duration(seconds: 2),
+        duration: const Duration(seconds: 3),
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -204,27 +132,36 @@ class _FormScreenState extends State<FormScreen> {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => PendingFormScreen(
-          storage: widget.storage,
-          syncService: widget.syncService,
-        ),
+        builder: (context) => const PendingFormScreen(),
       ),
-    ).then((_) => _updatePendingCount());
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final formState = ref.watch(form_provider.formControllerProvider);
+    final connectivityState = ref.watch(connectivityStatusProvider);
+    final pendingCount = ref.watch(pendingFormsCountProvider);
+    final syncProgress = ref.watch(syncProgressProvider);
+
+    final isOnline = connectivityState.value ?? false;
+
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Formulario offline'),
+        title: const Text('Formulario Offline - Riverpod'),
         actions: [
+          // Indicador de conexión
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8),
             child: Center(
-              child: Icon(_isOnline ? Icons.cloud_done : Icons.cloud_off),
+              child: Icon(
+                isOnline ? Icons.cloud_done : Icons.cloud_off,
+                color: isOnline ? Colors.green : Colors.red,
+              ),
             ),
           ),
-          if (_pendingCount > 0)
+          // Contador de pendientes
+          if (pendingCount > 0)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8),
               child: Center(
@@ -232,7 +169,7 @@ class _FormScreenState extends State<FormScreen> {
                   onTap: _showPendingForms,
                   child: Chip(
                     label: Text(
-                      '$_pendingCount',
+                      '$pendingCount',
                       style: const TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.bold,
@@ -248,8 +185,8 @@ class _FormScreenState extends State<FormScreen> {
                 ),
               ),
             ),
-
-          if (_syncProgress != null)
+          // Botón de sincronizar
+          if (syncProgress != null)
             Padding(
               padding: const EdgeInsets.all(8),
               child: Center(
@@ -257,7 +194,7 @@ class _FormScreenState extends State<FormScreen> {
                   width: 24,
                   height: 24,
                   child: CircularProgressIndicator(
-                    value: _syncProgress,
+                    value: syncProgress,
                     strokeWidth: 3,
                     color: Colors.white,
                   ),
@@ -266,8 +203,8 @@ class _FormScreenState extends State<FormScreen> {
             )
           else
             IconButton(
-              onPressed: _pendingCount > 0 ? _manualSync : null,
               icon: const Icon(Icons.sync),
+              onPressed: pendingCount > 0 ? _manualSync : null,
               tooltip: 'Sincronizar ahora',
             ),
         ],
@@ -277,22 +214,27 @@ class _FormScreenState extends State<FormScreen> {
         child: Form(
           key: _formKey,
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              // Estado de conexión
               Card(
-                color: _isOnline ? Colors.green.shade50 : Colors.orange.shade50,
+                color: isOnline ? Colors.green.shade50 : Colors.orange.shade50,
                 child: Padding(
                   padding: const EdgeInsets.all(12),
                   child: Row(
                     children: [
-                      Icon(_isOnline ? Icons.wifi : Icons.wifi_off),
+                      Icon(
+                        isOnline ? Icons.wifi : Icons.wifi_off,
+                        color: isOnline ? Colors.green : Colors.orange,
+                      ),
                       const SizedBox(width: 8),
                       Text(
-                        _isOnline ? 'Conectado' : 'Sin conexion (modo offline)',
+                        isOnline ? 'Conectado' : 'Sin conexión (modo offline)',
                         style: TextStyle(
-                          color: _isOnline
+                          color: isOnline
                               ? Colors.green.shade900
                               : Colors.orange.shade900,
-                          fontWeight: FontWeight.bold,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
                     ],
@@ -300,25 +242,29 @@ class _FormScreenState extends State<FormScreen> {
                 ),
               ),
               const SizedBox(height: 24),
+
+              // Campo título
               TextFormField(
                 controller: _titleController,
                 decoration: const InputDecoration(
-                  labelText: 'Titulo *',
+                  labelText: 'Título *',
                   border: OutlineInputBorder(),
                   prefixIcon: Icon(Icons.title),
                 ),
                 validator: (value) {
                   if (value == null || value.trim().isEmpty) {
-                    return 'El titulo es requerido';
+                    return 'El título es requerido';
                   }
                   return null;
                 },
               ),
               const SizedBox(height: 16),
+
+              // Campo descripción
               TextFormField(
                 controller: _descriptionController,
                 decoration: const InputDecoration(
-                  labelText: 'Descripcion *',
+                  labelText: 'Descripción *',
                   border: OutlineInputBorder(),
                   prefixIcon: Icon(Icons.description),
                   alignLabelWithHint: true,
@@ -326,24 +272,29 @@ class _FormScreenState extends State<FormScreen> {
                 maxLines: 5,
                 validator: (value) {
                   if (value == null || value.trim().isEmpty) {
-                    return 'La descripcion es requerida';
+                    return 'La descripción es requerida';
                   }
                   return null;
                 },
               ),
               const SizedBox(height: 16),
+
+              // Botón para seleccionar imagen
               OutlinedButton.icon(
                 onPressed: _pickImage,
                 icon: const Icon(Icons.image),
                 label: Text(
-                  _imageBytes == null ? 'Seleccionar imagen' : 'Cambiar imagen',
+                  formState.imageBytes == null
+                      ? 'Seleccionar Imagen'
+                      : 'Cambiar Imagen',
                 ),
                 style: OutlinedButton.styleFrom(
                   padding: const EdgeInsets.all(16),
                 ),
               ),
 
-              if (_imageBytes != null) ...[
+              // Preview de imagen
+              if (formState.imageBytes != null) ...[
                 const SizedBox(height: 16),
                 Stack(
                   children: [
@@ -356,7 +307,7 @@ class _FormScreenState extends State<FormScreen> {
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(8),
                         child: Image.memory(
-                          _imageBytes!,
+                          formState.imageBytes!,
                           fit: BoxFit.cover,
                           width: double.infinity,
                         ),
@@ -366,12 +317,13 @@ class _FormScreenState extends State<FormScreen> {
                       top: 8,
                       right: 8,
                       child: IconButton(
-                        onPressed: () {
-                          setState(() {
-                            _imageBytes = null;
-                          });
-                        },
                         icon: const Icon(Icons.close, color: Colors.white),
+                        onPressed: () {
+                          ref
+                              .read(
+                                  form_provider.formControllerProvider.notifier)
+                              .clearImage();
+                        },
                         style: IconButton.styleFrom(
                           backgroundColor: Colors.black54,
                         ),
@@ -381,26 +333,25 @@ class _FormScreenState extends State<FormScreen> {
                 ),
               ],
               const SizedBox(height: 24),
+
+              // Botón enviar
               ElevatedButton.icon(
-                onPressed: _isSubmitting ? null : _submitForm,
-                icon: _isSubmitting
+                onPressed: formState.isSubmitting ? null : _submitForm,
+                icon: formState.isSubmitting
                     ? const SizedBox(
                         width: 20,
                         height: 20,
                         child: CircularProgressIndicator(
-                          color: Colors.white,
                           strokeWidth: 2,
+                          color: Colors.white,
                         ),
                       )
                     : const Icon(Icons.send),
                 label: Text(
-                  _isSubmitting ? 'Enviando...' : 'Enviar formulario',
+                  formState.isSubmitting ? 'Enviando...' : 'Enviar Formulario',
                 ),
                 style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 16,
-                    horizontal: 8,
-                  ),
+                  padding: const EdgeInsets.symmetric(vertical: 16),
                 ),
               ),
             ],
