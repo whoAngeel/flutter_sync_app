@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:offline_test/screens/form_screen.dart';
 import 'package:offline_test/services/api_service.dart';
 import 'package:offline_test/services/hive_storage_service.dart';
 import 'package:offline_test/services/sync_service.dart';
@@ -20,16 +21,27 @@ void main() async {
       print('Sincronizacion automatica completada: ${result.message}');
     },
   );
-  runApp(const MainApp());
+  runApp(MyApp(storage: storage, syncService: syncService));
 }
 
-class MainApp extends StatelessWidget {
-  const MainApp({super.key});
+class MyApp extends StatelessWidget {
+  final HiveStorageService storage;
+  final SyncService syncService;
+
+  const MyApp({required this.storage, required this.syncService, Key? key})
+    : super(key: key);
 
   @override
   Widget build(BuildContext context) {
-    return const MaterialApp(
-      home: Scaffold(body: Center(child: Text('Hello World!'))),
+    return MaterialApp(
+      title: 'Offline Sync App',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        primarySwatch: Colors.blue,
+        useMaterial3: true,
+        colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue),
+      ),
+      home: FormScreen(storage: storage, syncService: syncService),
     );
   }
 }

@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:nativewrappers/_internal/vm/bin/vmservice_io.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';

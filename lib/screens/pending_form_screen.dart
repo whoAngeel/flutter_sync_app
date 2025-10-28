@@ -1,5 +1,3 @@
-import 'dart:nativewrappers/_internal/vm/lib/ffi_patch.dart';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/widgets.dart';
 import 'package:offline_test/services/hive_storage_service.dart';
@@ -24,11 +22,21 @@ class PendingFormScreen extends StatelessWidget {
         title: Text('Formularios pendientes (${pendingForms.length})'),
       ),
       body: pendingForms.isEmpty
-          ? const Center(child: Column(children: [
-
-        ],
-      ))
+          ? const Center(
+              child: Column(
+                children: [
+                  Icon(Icons.check_circle, size: 64, color: Colors.green),
+                  SizedBox(height: 16),
+                  Text(
+                    'No hay formularios pendientes',
+                    style: TextStyle(fontSize: 18),
+                  ),
+                ],
+              ),
+            )
           : ListView.builder(
+              padding: const EdgeInsets.all(16),
+              itemCount: pendingForms.length,
               itemBuilder: (context, index) {
                 final form = pendingForms[index];
                 return Card(
