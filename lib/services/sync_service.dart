@@ -1,6 +1,4 @@
 import 'dart:async';
-import 'dart:nativewrappers/_internal/vm/bin/vmservice_io.dart';
-import 'dart:nativewrappers/_internal/vm/lib/ffi_allocation_patch.dart';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:offline_test/models/form_data_model.dart';
