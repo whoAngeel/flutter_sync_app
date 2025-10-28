@@ -21,8 +21,10 @@ class _FormScreenRiverpodState extends ConsumerState<FormScreenRiverpod> {
   @override
   void initState() {
     super.initState();
-    _checkConnectivity();
-    _listenToConnectivity();
+    Future(() {
+      _checkConnectivity();
+      _listenToConnectivity();
+    });
   }
 
   Future<void> _checkConnectivity() async {
@@ -132,7 +134,7 @@ class _FormScreenRiverpodState extends ConsumerState<FormScreenRiverpod> {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => const PendingFormScreen(),
+        builder: (context) => const PendingFormsScreen(),
       ),
     );
   }

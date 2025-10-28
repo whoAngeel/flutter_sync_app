@@ -3,15 +3,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:offline_test/providers/storage_provider.dart';
 import 'package:offline_test/providers/sync_provider.dart';
 import 'package:offline_test/screens/form_screen.dart';
-import 'package:offline_test/services/api_service.dart';
 import 'package:offline_test/services/hive_storage_service.dart';
 import 'package:offline_test/services/logger_service.dart';
-import 'package:offline_test/services/sync_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  LoggerService.info("Iniciando la app");
+  await LoggerService.init();
+
+  FlutterError.onError = (details) {
+    LoggerService.fatal('Error de flutter no capturado',
+        error: details.exception, stackTrace: details.stack);
+  };
 
   final storage = HiveStorageService();
   await storage.init();

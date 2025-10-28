@@ -1,5 +1,6 @@
-// lib/providers/sync_provider.dart
-
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:offline_test/services/hive_storage_service.dart';
+import 'package:offline_test/services/logger_service.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../services/sync_service.dart';
 import 'storage_provider.dart';
@@ -17,7 +18,7 @@ SyncService sync(Ref ref) {
   // Habilitar sincronización automática
   syncService.enableAutoSync(
     onSyncComplete: (result) {
-      print('🔄 Auto-sync: ${result.message}');
+      LoggerService.info('🔄 Auto-sync: ${result.message}');
       // Invalidar providers para actualizar UI
       ref.invalidate(pendingFormsCountProvider);
       ref.invalidate(pendingFormsProvider);
@@ -67,33 +68,59 @@ class SyncProgress extends _$SyncProgress {
 
 // Provider para sincronizar formularios
 @riverpod
-class FormSynchronizer extends _$FormSynchronizer {
+class FormSynchronizer extends AsyncNotifier<SyncResult?> {
   @override
   FutureOr<SyncResult?> build() {
     return null;
   }
 
   Future<void> syncNow() async {
+    // verificar si el provider sigue activo
+    if (!ref.mounted) {
+      LoggerService.warning('Sync Cancelado, provider desmontado');
+      return;
+    }
     state = const AsyncValue.loading();
 
-    state = await AsyncValue.guard(() async {
-      final syncService = ref.read(syncProvider);
-      final progressNotifier = ref.read(syncProgressProvider.notifier);
+    try {
+      if (!ref.mounted) return;
+      final storageService = ref.read(storageProvider);
+      final apiService = ref.read(apiProvider);
 
-      final result = await syncService.syncPendingForms(
-        onProgress: (current, total) {
-          progressNotifier.update(current / total);
-        },
-      );
+      // verificar antes de cada operacion asincrona
+      if (!ref.mounted) return;
 
-      progressNotifier.update(null);
+      final pendingForms = await storageService.getPendingForms();
 
-      // Invalidar providers
-      ref.invalidate(pendingFormsCountProvider);
-      ref.invalidate(pendingFormsProvider);
-      ref.invalidate(unsyncedFormsProvider);
+      if (!ref.mounted) return;
+      if (pendingForms.isEmpty) {
+        state = AsyncValue.data(SyncResult(
+            success: true,
+            message: 'No hay formularios pendientes',
+            synced: 0,
+            failed: 0));
+        return;
+      }
+      if (!ref.mounted) return;
+      final result = await apiService.sendFormBatch(pendingForms);
+      if (!ref.mounted) return;
+      if (result.success) {
+        for (final form in pendingForms) {
+          if (!ref.mounted) return;
+          await storageService.deleteForm(form.id);
+        }
+        if (!ref.mounted) return;
 
-      return result;
-    });
+        state = AsyncValue.data(SyncResult(
+            success: true,
+            message: '${pendingForms.length} formularios sincronizados',
+            synced: pendingForms.length,
+            failed: 0));
+        return;
+      }
+    } catch (e, stackTrace) {
+      if (!ref.mounted) return;
+      state = AsyncValue.error(e, stackTrace);
+    }
   }
 }

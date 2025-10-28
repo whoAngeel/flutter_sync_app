@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:offline_test/models/form_data_model.dart';
+import 'logger_service.dart';
 
 class ApiService {
   late final Dio _dio;
@@ -21,39 +22,43 @@ class ApiService {
   }
 
   void _setupInterceptors() {
-    // para logging
     _dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) {
-          print('');
-          print('📤 REQUEST ════════════════════════════════════════');
-          print('Method: ${options.method}');
-          print('URL: ${options.uri}');
-          print('Headers: ${options.headers}');
+          LoggerService.debug(
+              '📤 REQUEST ════════════════════════════════════════');
+          LoggerService.debug('Method: ${options.method}');
+          LoggerService.debug('URL: ${options.uri}');
+          LoggerService.debug('Headers: ${options.headers}');
           if (options.data != null) {
-            print('Body: ${_truncatedData(options.data.toString())}');
+            LoggerService.debug(
+                'Body: ${_truncatedData(options.data.toString())}');
           }
-          print('════════════════════════════════════════════════════');
+          LoggerService.debug(
+              '════════════════════════════════════════════════════');
           return handler.next(options);
         },
         onResponse: (response, handler) {
-          print('');
-          print('📥 RESPONSE ═══════════════════════════════════════');
-          print('Status Code: ${response.statusCode}');
-          print('Data: ${_truncatedData(response.data.toString())}');
-          print('════════════════════════════════════════════════════');
+          LoggerService.info(
+              '📥 RESPONSE ═══════════════════════════════════════');
+          LoggerService.info('Status Code: ${response.statusCode}');
+          LoggerService.info(
+              'Data: ${_truncatedData(response.data.toString())}');
+          LoggerService.info(
+              '════════════════════════════════════════════════════');
           return handler.next(response);
         },
         onError: (error, handler) {
-          print('');
-          print('❌ ERROR ══════════════════════════════════════════');
-          print('Type: ${error.type}');
-          print('Message: ${error.message}');
+          LoggerService.error(
+              '❌ ERROR ══════════════════════════════════════════');
+          LoggerService.error('Type: ${error.type}');
+          LoggerService.error('Message: ${error.message}');
           if (error.response != null) {
-            print('Status Code: ${error.response?.statusCode}');
-            print('Data: ${error.response?.data}');
+            LoggerService.error('Status Code: ${error.response?.statusCode}');
+            LoggerService.error('Data: ${error.response?.data}');
           }
-          print('════════════════════════════════════════════════════');
+          LoggerService.error(
+              '════════════════════════════════════════════════════');
           return handler.next(error);
         },
       ),
@@ -68,54 +73,68 @@ class ApiService {
   // enviar un formulario
   Future<ApiResponse> sendForm(FormDataModel form) async {
     try {
+      LoggerService.info('Enviando formulario: ${form.title}');
       final response = await _dio.post('/forms', data: form.toBackendMap());
 
       if (response.statusCode == 200 || response.statusCode == 201) {
+        LoggerService.info('✅ Formulario enviado exitosamente');
         return ApiResponse(
           success: true,
           message: 'Formulario enviado con exito',
           data: response.data,
         );
       } else {
+        LoggerService.warning(
+            '⚠️ Error en respuesta del servidor: ${response.statusCode}');
         return ApiResponse(
           success: false,
           message: 'Error: ${response.statusCode}',
         );
       }
     } on DioException catch (e) {
+      LoggerService.error('❌ Error DioException al enviar formulario',
+          error: e);
       return ApiResponse(success: false, message: _handleDioError(e), error: e);
     } catch (e) {
+      LoggerService.error('❌ Error desconocido al enviar formulario', error: e);
       return ApiResponse(success: false, message: 'Error desconocido');
     }
   }
 
   Future<ApiResponse> sendFormBatch(List<FormDataModel> forms) async {
     try {
+      LoggerService.info('Enviando lote de ${forms.length} formularios');
       final response = await _dio.post(
         '/forms/batch',
         data: {'forms': forms.map((f) => f.toBackendMap()).toList()},
       );
 
       if (response.statusCode == 200 || response.statusCode == 201) {
+        LoggerService.info('✅ Lote de formularios enviado exitosamente');
         return ApiResponse(
           success: true,
           message: '${forms.length} Formularios enviados',
         );
       } else {
+        LoggerService.warning(
+            '⚠️ Error en respuesta del servidor: ${response.statusCode}');
         return ApiResponse(
           success: false,
           message: 'Error: ${response.statusCode}',
         );
       }
     } on DioException catch (e) {
+      LoggerService.error('❌ Error DioException al enviar lote', error: e);
       return ApiResponse(success: false, message: _handleDioError(e), error: e);
     } catch (e) {
+      LoggerService.error('❌ Error desconocido al enviar lote', error: e);
       return ApiResponse(success: false, message: 'Error desconocido');
     }
   }
 
   Future<bool> checkConnection() async {
     try {
+      LoggerService.debug('🔍 Verificando conexión al servidor...');
       final response = await _dio.get(
         '/health',
         options: Options(
@@ -123,37 +142,57 @@ class ApiService {
           receiveTimeout: const Duration(seconds: 5),
         ),
       );
-      return response.statusCode == 200;
+
+      final isConnected = response.statusCode == 200;
+      if (isConnected) {
+        LoggerService.info('✅ Conexión al servidor exitosa');
+      } else {
+        LoggerService.warning(
+            '⚠️ Servidor respondió con código: ${response.statusCode}');
+      }
+      return isConnected;
     } catch (e) {
-      print('Error al verificar la conexion');
+      LoggerService.error('❌ Error al verificar la conexión', error: e);
       return false;
     }
   }
 
   String _handleDioError(DioException error) {
+    String message;
     switch (error.type) {
       case DioExceptionType.connectionTimeout:
-        return 'Tiempo de conexión agotado';
+        message = 'Tiempo de conexión agotado';
+        break;
       case DioExceptionType.sendTimeout:
-        return 'Tiempo de envío agotado';
+        message = 'Tiempo de envío agotado';
+        break;
       case DioExceptionType.receiveTimeout:
-        return 'Tiempo de recepción agotado';
+        message = 'Tiempo de recepción agotado';
+        break;
       case DioExceptionType.badResponse:
-        return 'Respuesta incorrecta del servidor (${error.response?.statusCode})';
+        message =
+            'Respuesta incorrecta del servidor (${error.response?.statusCode})';
+        break;
       case DioExceptionType.cancel:
-        return 'Petición cancelada';
+        message = 'Petición cancelada';
+        break;
       case DioExceptionType.connectionError:
-        return 'Error de conexión. Verifica tu internet';
+        message = 'Error de conexión. Verifica tu internet';
+        break;
       case DioExceptionType.badCertificate:
-        return 'Certificado SSL inválido';
+        message = 'Certificado SSL inválido';
+        break;
       case DioExceptionType.unknown:
-        return 'Error desconocido: ${error.message}';
+        message = 'Error desconocido: ${error.message}';
+        break;
     }
+    LoggerService.error('❌ Error de red: $message', error: error);
+    return message;
   }
 
   void dispose() {
     _dio.close();
-    print('API Service cerrado');
+    LoggerService.info('🔌 API Service cerrado');
   }
 }
 
