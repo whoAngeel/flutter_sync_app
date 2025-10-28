@@ -20,6 +20,7 @@ void main() async {
       print('Sincronizacion automatica completada: ${result.message}');
     },
   );
+
   runApp(const MainApp());
 }
 

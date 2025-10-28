@@ -13,8 +13,11 @@ class FormScreen extends StatefulWidget {
   final HiveStorageService storage;
   final SyncService syncService;
 
-  const FormScreen({required this.storage, required this.syncService, Key? key})
-    : super(key: key);
+  const FormScreen({
+    required this.storage,
+    required this.syncService,
+    super.key,
+  });
 
   @override
   State<FormScreen> createState() => _FormScreenState();
