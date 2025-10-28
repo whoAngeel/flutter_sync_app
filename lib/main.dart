@@ -1,38 +1,32 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:offline_test/providers/storage_provider.dart';
+import 'package:offline_test/providers/sync_provider.dart';
 import 'package:offline_test/screens/form_screen.dart';
 import 'package:offline_test/services/api_service.dart';
 import 'package:offline_test/services/hive_storage_service.dart';
+import 'package:offline_test/services/logger_service.dart';
 import 'package:offline_test/services/sync_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  print('Iniciando la app');
+  LoggerService.info("Iniciando la app");
 
   final storage = HiveStorageService();
   await storage.init();
-
-  final api = ApiService(baseUrl: 'http://localhost:3000/api');
-
-  final syncService = SyncService(storage, api);
-
-  syncService.enableAutoSync(
-    onSyncComplete: (result) {
-      print('Sincronizacion automatica completada: ${result.message}');
-    },
-  );
-  runApp(MyApp(storage: storage, syncService: syncService));
+  runApp(ProviderScope(
+      // Override del storage provider con la instancia inicializada
+      overrides: [storageProvider.overrideWithValue(storage)],
+      child: MyApp()));
 }
 
-class MyApp extends StatelessWidget {
-  final HiveStorageService storage;
-  final SyncService syncService;
-
-  const MyApp({required this.storage, required this.syncService, Key? key})
-    : super(key: key);
+class MyApp extends ConsumerWidget {
+  const MyApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(syncProvider);
     return MaterialApp(
       title: 'Offline Sync App',
       debugShowCheckedModeBanner: false,
@@ -41,7 +35,7 @@ class MyApp extends StatelessWidget {
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue),
       ),
-      home: FormScreen(storage: storage, syncService: syncService),
+      home: const FormScreenRiverpod(),
     );
   }
 }
