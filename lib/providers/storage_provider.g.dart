@@ -20,7 +20,7 @@ final class StorageProvider extends $FunctionalProvider<HiveStorageService,
           argument: null,
           retry: null,
           name: r'storageProvider',
-          isAutoDispose: true,
+          isAutoDispose: false,
           dependencies: null,
           $allTransitiveDependencies: null,
         );
@@ -48,7 +48,7 @@ final class StorageProvider extends $FunctionalProvider<HiveStorageService,
   }
 }
 
-String _$storageHash() => r'55be2a4fa5f57531dac870abeb886246ec87827c';
+String _$storageHash() => r'ee2276205c24517c10dc9c32a484f4f45013a537';
 
 @ProviderFor(pendingFormsCount)
 const pendingFormsCountProvider = PendingFormsCountProvider._();
