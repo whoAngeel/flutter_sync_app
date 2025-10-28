@@ -1,21 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/widgets.dart';
-import 'package:offline_test/services/hive_storage_service.dart';
-import 'package:offline_test/services/sync_service.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:offline_test/providers/storage_provider.dart';
 
-class PendingFormScreen extends StatelessWidget {
-  final HiveStorageService storage;
-  final SyncService syncService;
-
-  const PendingFormScreen({
-    required this.storage,
-    required this.syncService,
-    Key? key,
-  }) : super(key: key);
-
+class PendingFormScreen extends ConsumerWidget {
+  const PendingFormScreen({super.key});
   @override
-  Widget build(BuildContext context) {
-    final pendingForms = storage.getPendingForms();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final pendingForms = ref.watch(pendingFormsProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -45,9 +36,8 @@ class PendingFormScreen extends StatelessWidget {
                   child: ListTile(
                     title: Text(form.title),
                     leading: CircleAvatar(
-                      backgroundColor: form.synced
-                          ? Colors.green
-                          : Colors.orange,
+                      backgroundColor:
+                          form.synced ? Colors.green : Colors.orange,
                       child: Icon(
                         form.synced ? Icons.check : Icons.pending,
                         color: Colors.white,
